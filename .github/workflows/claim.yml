@@ -1,0 +1,51 @@
+name: oci-arm-claim
+
+on:
+  schedule:
+    # GitHub 的最短间隔就是 5 分钟，且不保证准时（常见延迟 5-15 分钟）
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oci-arm-claim
+  cancel-in-progress: false
+
+env:
+  REGION: ap-seoul-1
+  AD: "oLjV:AP-SEOUL-1-AD-1"
+  COMPARTMENT_OCID: "ocid1.tenancy.oc1..aaaaaaaamguykvvdytiaokulntrbovjjethsw6mvi35is6shliye52uulbdq"
+  SUBNET_OCID: "ocid1.subnet.oc1.ap-seoul-1.aaaaaaaa5w5hpk2yrg7vn4y7hjctayssz3xyiifi4jts6gt2ons7cxhvmufq"
+  IMAGE_OCID: "ocid1.image.oc1.ap-seoul-1.aaaaaaaa6ngcw27tsbo3suskakwz3v4kvdrazxvpasc4tkoygkycz6ocdjcq"
+  SSH_PUBKEY: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCYtER5r7sqJV2wPfNabWWfFW4IK/IQyz+l04l8BpCOL958M58PaGfXE6awmoHmyHLAbnIk2++OB6B+aDoPd4rE1I++N6WDb+4RSGXxKlPPiIUIQpzmVNZOuGGC7cOvwo9Som/NeeLB2vH6WpDweiPSbvoLEHnAA/huy8+p3Xapnm1eiJkg7DrSpYdR6m/z8mwU4gOLDeIkPWBQj2b1ZrumX5jYJIjEEsSJPGZq9HGJuozygJ14bBeESrZdaBl6nyWQMr15yE1mz4tFTZn0Rs5ons1xM2ODMv3/YPUdZMfgPpdJfIf9LLUJrIrMiPlmjCpt4XRQgIv2lsYFPwzxHnKF"
+  OCPUS: "1"
+  MEM_GB: "6"
+  IPV6_CIDR: "2603:c022:8013:1aaa:0000:0000:0000:0000/64"
+  DISPLAY_NAME: "arm-free-claim"
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare API key
+        env:
+          KEY_B64: ${{ secrets.OCI_API_KEY_B64 }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP"
+          printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/oci_key.pem"
+          chmod 600 "$RUNNER_TEMP/oci_key.pem"
+          echo "key bytes: $(wc -c < "$RUNNER_TEMP/oci_key.pem")"
+
+      - name: Attempt to claim A1.Flex
+        env:
+          KEY_FILE: ${{ runner.temp }}/oci_key.pem
+          TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+        run: bash claim.sh
