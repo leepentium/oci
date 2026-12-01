@@ -1,0 +1,55 @@
+name: oci-arm-claim-b
+
+on:
+  schedule:
+    # GitHub 的 schedule 极不可靠（实测 21 小时只触发 1 次），所以不再依赖它来保证频率：
+    # 每 6 小时启动一个 job，job 内部自己循环 ~5h45m，覆盖全部时间。
+    - cron: '20 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oci-arm-claim-b
+  cancel-in-progress: false
+
+env:
+  REGION: ap-tokyo-1
+  AD: "NVAh:AP-TOKYO-1-AD-1"
+  COMPARTMENT_OCID: "ocid1.tenancy.oc1..aaaaaaaaulrnv5rx72kers4c2ufyit7mnaguqx4wtcsx7xg2fq5sdtxwwpkq"
+  SUBNET_OCID: "ocid1.subnet.oc1.ap-tokyo-1.aaaaaaaahbhvqx3kydlyuaygldo6awseszftp4neeg4cbvy32nwqmlbwymqq"
+  IMAGE_OCID: "ocid1.image.oc1.ap-tokyo-1.aaaaaaaaluplulk3fn5o7zup5kye6n4dysaqn4dsrkpn47ghj3qcw7ronefq"
+  SSH_PUBKEY: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCYtER5r7sqJV2wPfNabWWfFW4IK/IQyz+l04l8BpCOL958M58PaGfXE6awmoHmyHLAbnIk2++OB6B+aDoPd4rE1I++N6WDb+4RSGXxKlPPiIUIQpzmVNZOuGGC7cOvwo9Som/NeeLB2vH6WpDweiPSbvoLEHnAA/huy8+p3Xapnm1eiJkg7DrSpYdR6m/z8mwU4gOLDeIkPWBQj2b1ZrumX5jYJIjEEsSJPGZq9HGJuozygJ14bBeESrZdaBl6nyWQMr15yE1mz4tFTZn0Rs5ons1xM2ODMv3/YPUdZMfgPpdJfIf9LLUJrIrMiPlmjCpt4XRQgIv2lsYFPwzxHnKF"
+  OCPUS: "1"
+  MEM_GB: "6"
+  IPV6_CIDR: ""
+  DISPLAY_NAME: "arm-free-claim-b"
+  LOOP_MINUTES: "345"          # 单次运行内循环时长，必须 < 360（GitHub 单 job 上限 6 小时）
+  INTERVAL_SECONDS: "180"      # 两次尝试间隔，约 3 分钟
+  JITTER_SECONDS: "45"         # 随机抖动，避免固定节拍
+
+jobs:
+  claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Prepare API key
+        env:
+          KEY_B64: ${{ secrets.OCI2_API_KEY_B64 }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP"
+          printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/oci_key.pem"
+          chmod 600 "$RUNNER_TEMP/oci_key.pem"
+          echo "key bytes: $(wc -c < "$RUNNER_TEMP/oci_key.pem")"
+
+      - name: Attempt to claim A1.Flex
+        env:
+          KEY_FILE: ${{ runner.temp }}/oci_key.pem
+          TENANCY_OCID: ${{ secrets.OCI2_TENANCY_OCID }}
+          USER_OCID: ${{ secrets.OCI2_USER_OCID }}
+          FINGERPRINT: ${{ secrets.OCI2_FINGERPRINT }}
+        run: bash claim.sh
