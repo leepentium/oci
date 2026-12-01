@@ -19,7 +19,7 @@ env:
   AD: "NVAh:AP-TOKYO-1-AD-1"
   COMPARTMENT_OCID: "ocid1.tenancy.oc1..aaaaaaaaulrnv5rx72kers4c2ufyit7mnaguqx4wtcsx7xg2fq5sdtxwwpkq"
   SUBNET_OCID: "ocid1.subnet.oc1.ap-tokyo-1.aaaaaaaahbhvqx3kydlyuaygldo6awseszftp4neeg4cbvy32nwqmlbwymqq"
-  IMAGE_OCID: "ocid1.image.oc1.ap-tokyo-1.aaaaaaaaluplulk3fn5o7zup5kye6n4dysaqn4dsrkpn47ghj3qcw7ronefq"
+  IMAGE_OCID: "ocid1.image.oc1.ap-tokyo-1.aaaaaaaaerqta5e3mscyrafjgrcufb6mhlblmlufktavpa6l7eh7p25cyevq"
   SSH_PUBKEY: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCYtER5r7sqJV2wPfNabWWfFW4IK/IQyz+l04l8BpCOL958M58PaGfXE6awmoHmyHLAbnIk2++OB6B+aDoPd4rE1I++N6WDb+4RSGXxKlPPiIUIQpzmVNZOuGGC7cOvwo9Som/NeeLB2vH6WpDweiPSbvoLEHnAA/huy8+p3Xapnm1eiJkg7DrSpYdR6m/z8mwU4gOLDeIkPWBQj2b1ZrumX5jYJIjEEsSJPGZq9HGJuozygJ14bBeESrZdaBl6nyWQMr15yE1mz4tFTZn0Rs5ons1xM2ODMv3/YPUdZMfgPpdJfIf9LLUJrIrMiPlmjCpt4XRQgIv2lsYFPwzxHnKF"
   OCPUS: "1"
   MEM_GB: "6"
