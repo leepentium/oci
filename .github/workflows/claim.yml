@@ -2,8 +2,9 @@ name: oci-arm-claim
 
 on:
   schedule:
-    # GitHub 的最短间隔就是 5 分钟，且不保证准时（常见延迟 5-15 分钟）
-    - cron: '*/10 * * * *'
+    # GitHub 的 schedule 极不可靠（实测 21 小时只触发 1 次），所以不再依赖它来保证频率：
+    # 每 6 小时启动一个 job，job 内部自己循环 ~5h45m，覆盖全部时间。
+    - cron: '0 */6 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,11 +25,14 @@ env:
   MEM_GB: "6"
   IPV6_CIDR: "2603:c022:8013:1aaa:0000:0000:0000:0000/64"
   DISPLAY_NAME: "arm-free-claim"
+  LOOP_MINUTES: "345"          # 单次运行内循环时长，必须 < 360（GitHub 单 job 上限 6 小时）
+  INTERVAL_SECONDS: "180"      # 两次尝试间隔，约 3 分钟
+  JITTER_SECONDS: "45"         # 随机抖动，避免固定节拍
 
 jobs:
   claim:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v7
 

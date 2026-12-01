@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# OCI A1.Flex claimer for GitHub Actions (single attempt per run).
+# OCI A1.Flex claimer -- loops inside one job so unreliable cron cadence doesn't matter.
 set -uo pipefail
 
 HOST="iaas.${REGION}.oraclecloud.com"
 KEYID="${TENANCY_OCID}/${USER_OCID}/${FINGERPRINT}"
 RESP=$(mktemp)
+LOOP_MINUTES="${LOOP_MINUTES:-345}"      # 5h45m, under GitHub's 6h job limit
+INTERVAL_SECONDS="${INTERVAL_SECONDS:-180}"
+JITTER_SECONDS="${JITTER_SECONDS:-45}"
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -40,17 +43,6 @@ host: ${HOST}"
   printf '%s' "$code"
 }
 
-# --- guard: already exists? ---
-code=$(signed_call GET "/20160918/instances?compartmentId=${COMPARTMENT_OCID}&limit=100" "")
-if [ "$code" = "200" ]; then
-  have=$(jq -r --arg n "$DISPLAY_NAME" '.[] | select(.displayName==$n and .lifecycleState!="TERMINATED") | .id' "$RESP" | head -1)
-  if [ -n "$have" ]; then
-    log "ALREADY_EXISTS instance=$have -- nothing to do"
-    echo "::notice::Instance already exists: $have"
-    exit 0
-  fi
-fi
-
 payload=$(jq -n \
   --arg ad "$AD" --arg comp "$COMPARTMENT_OCID" --arg name "$DISPLAY_NAME" \
   --arg ssh "$SSH_PUBKEY" --arg img "$IMAGE_OCID" --arg subnet "$SUBNET_OCID" \
@@ -64,29 +56,63 @@ payload=$(jq -n \
     isPvEncryptionInTransitEnabled:true,
     availabilityConfig:{recoveryAction:"RESTORE_INSTANCE"}}')
 
-code=$(signed_call POST "/20160918/instances" "$payload")
-msg=$(jq -r '.message // empty' "$RESP" 2>/dev/null)
-iid=$(jq -r '.id // empty' "$RESP" 2>/dev/null)
+exists_already() {
+  local code id
+  code=$(signed_call GET "/20160918/instances?compartmentId=${COMPARTMENT_OCID}&limit=100" "")
+  [ "$code" = "200" ] || return 1
+  id=$(jq -r --arg n "$DISPLAY_NAME" '.[] | select(.displayName==$n and .lifecycleState!="TERMINATED") | .id' "$RESP" | head -1)
+  [ -n "$id" ] && { log "ALREADY_EXISTS $id"; echo "$id"; return 0; }
+  return 1
+}
 
-case "$code" in
-  200|201|202)
-    log "SUCCESS instance=$iid"
-    echo "::notice::Instance created: $iid"
-    exit 0 ;;
-  429) log "RETRY rate_limited"
-       echo "::warning::Rate limited by OCI"
-       exit 0 ;;
-  500|502|503)
-    if printf '%s' "$msg" | grep -qiE 'out of host capacity|outofcapacity'; then
-      log "RETRY no_capacity"; echo "::notice::No capacity yet"
-      exit 0
-    fi
-    log "RETRY server_error $msg"; echo "::warning::$msg"; exit 0 ;;
-  401|403|404) log "FATAL auth http=$code $msg"; echo "::error::Auth failed: $msg"; exit 1 ;;
-  400)
-    if printf '%s' "$msg" | grep -qiE 'limitexceeded|quota'; then
-      log "FATAL quota $msg"; echo "::error::Quota exceeded: $msg"; exit 1
-    fi
-    log "FATAL invalid $msg"; echo "::error::Invalid request: $msg"; exit 1 ;;
-  *) log "RETRY unexpected http=$code $msg"; echo "::warning::unexpected $code $msg"; exit 0 ;;
-esac
+attempt() {   # 0=claimed 1=fatal 2=retry
+  local code msg iid
+  code=$(signed_call POST "/20160918/instances" "$payload")
+  msg=$(jq -r '.message // empty' "$RESP" 2>/dev/null)
+  iid=$(jq -r '.id // empty' "$RESP" 2>/dev/null)
+  case "$code" in
+    200|201|202) log "SUCCESS instance=$iid"; echo "::notice::Instance created: $iid"; return 0 ;;
+    429) log "RETRY rate_limited"; return 2 ;;
+    500|502|503)
+      if printf '%s' "$msg" | grep -qiE 'out of host capacity|outofcapacity'; then
+        log "RETRY no_capacity"
+      else
+        log "RETRY server_error $msg"
+      fi
+      return 2 ;;
+    401|403|404) log "FATAL auth http=$code $msg"; echo "::error::Auth failed: $msg"; return 1 ;;
+    400)
+      if printf '%s' "$msg" | grep -qiE 'limitexceeded|quota'; then
+        log "FATAL quota $msg"; echo "::error::Quota exceeded: $msg"
+      else
+        log "FATAL invalid $msg"; echo "::error::Invalid request: $msg"
+      fi
+      return 1 ;;
+    *) log "RETRY unexpected http=$code $msg"; return 2 ;;
+  esac
+}
+
+if exists_already >/dev/null; then
+  echo "::notice::Instance already exists, nothing to do"
+  exit 0
+fi
+
+DEADLINE=$(( $(date +%s) + LOOP_MINUTES * 60 ))
+n=0
+log "START loop=${LOOP_MINUTES}min interval=${INTERVAL_SECONDS}s"
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  n=$((n + 1))
+  attempt
+  rc=$?
+  case "$rc" in
+    0) log "DONE after $n attempt(s)"; exit 0 ;;
+    1) exit 1 ;;
+  esac
+  # rate limit: back off harder
+  if [ "$rc" = 2 ]; then :; fi
+  if [ "$(date +%s)" -ge "$DEADLINE" ]; then break; fi
+  sleep $(( INTERVAL_SECONDS + RANDOM % JITTER_SECONDS + 1 ))
+done
+log "EXIT window elapsed after $n attempt(s)"
+echo "::notice::Window elapsed after $n attempts without capacity"
+exit 0
